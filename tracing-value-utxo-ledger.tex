@@ -1,0 +1,1258 @@
+\pdfgentounicode=1
+\input{glyphtounicode}
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.8cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,longtable,array}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{plotmarks}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Tracing value through a UTXO ledger: integer pro rata and first-in-first-out},
+  pdfauthor={Yitzchak Shmalo}}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+\newcommand{\N}{\mathbb N}
+\newcommand{\fee}{\mathrm{fee}}
+\newcommand{\lb}{\underline{\tau}}
+\newcommand{\ub}{\overline{\tau}}
+\newcommand{\qt}{\tilde{\tau}}
+\newcommand{\fl}[1]{\lfloor #1\rfloor}
+\newcommand{\cl}[1]{\lceil #1\rceil}
+\title{Tracing value through a UTXO ledger:\\ integer pro rata and first-in-first-out}
+\author{Yitzchak Shmalo\thanks{Einstein Institute of Mathematics and the Rachel and Selim Benin School of Computer
+Science and Engineering, The Hebrew University of Jerusalem, Jerusalem, Israel. Work done while in research
+partnership with Axia (BRAG Research Partnership).}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A tracing rule says how much of the value of a chosen set of coins sits in each
+output of a transaction ledger. For ledgers of unspent transaction outputs, as in
+Bitcoin, we treat two known rules in exact integer arithmetic, pro rata division
+with largest remainder rounding and first-in-first-out. We show that at each output
+the integer pro rata rule differs from its rational form by at most a quarter of the
+number of outputs and fees in the history of that output, and that the constant is
+best possible.
+Under first-in-first-out a path through the ledger certifies the origin of particular
+units. Under pro rata the records along a path need not determine the
+traced amount, but iterated floors and ceilings over any set of transactions give
+certified bounds. In a single pass over the ledger, first-in-first-out stores
+linearly many runs, while the lists kept for pro rata can hold quadratically many
+entries.
+\end{abstract}
+
+
+\section{Introduction}\label{sec:intro}
+
+A Bitcoin transaction consumes whole outputs of earlier transactions and creates
+new outputs \cite{nakamoto}. Nothing in it says which input paid which output. A
+statement that part of a later output comes from a particular earlier one, for
+instance from coins reported stolen, therefore rests on a convention. The
+conventions studied here are two of the usual ones. Pro rata gives each output a
+share of the traced input value proportional to its own value. First-in-first-out
+(FIFO) lines up the units of the inputs in order and hands them to the outputs in
+order. In a ledger whose values are integers, pro rata also needs a rounding rule,
+and the rounding rule is part of the answer.
+
+\subsection{Related work}\label{sec:related}
+The structure of the Bitcoin transaction graph and what it reveals about its users
+were studied early on \cite{reid,meiklejohn}. \phantomsection\label{n:poison}M\"oser, B\"ohme and Breuker
+\cite{moser} described two blacklisting policies. Under \emph{poison} any listed
+input taints a whole transaction. Under \emph{haircut}, which is pro rata division,
+the taint is diluted in proportion. The same division, applied to real quantities,
+has long been used to trace power through electricity networks, where it is called
+proportional\phantomsection\label{n:sharing} sharing \cite{bialek,kirschen}. M\"oser, B\"ohme and Breuker also suggested a
+first-in-first-out policy, in which the order of the inputs determines which outputs are
+affected \cite{moser}. Anderson, Shumailov and Ahmed \cite{legal} argued for FIFO,
+following an old rule for mixed bank accounts, and computed FIFO and haircut taint
+over the Bitcoin chain. They and their later paper \cite{tendrils} point out that
+FIFO loses no information and can be run backwards as well as forwards, which
+haircut cannot. Tironsakkul et al.\ \cite{tironsakkul} compare several tracing
+methods and add others, among them last-in-first-out.
+
+Ordinal theory \cite{rodarmor} numbers the individual satoshis and moves them
+through transactions first-in-first-out. Satoshis paid as fees pass to the coinbase
+of the block. The draft proposal describes proofs that a given satoshi sits in a
+given output. They consist of block headers, Merkle paths and the transactions along
+the history of the satoshi, with the transactions that created the preceding inputs.
+The proposal credits a variant of its scheme to an earlier post on the Bitcoin Forum.
+The certificate of Proposition~\ref{prop:fifocert} is that construction, in a ledger
+where fees stop. Taproot Assets \cite{taproot} uses proof files of a related shape
+for the lineage of assets issued on Bitcoin. Al-Sowadi \cite{alsowadi} proposes an
+output model that records ranges of satoshis and proves them with
+Verkle\phantomsection\label{n:verkle} trees, which would need a change of protocol. \phantomsection\label{n:colour}Among coloured coins,
+order-based colouring \cite{chromaway} lays the inputs and the outputs of a transaction
+on a line in order, as FIFO does, and colours an output only if every input that
+overlaps it is coloured.
+
+For temporal interaction networks, Kosyfaki and Mamoulis \cite{kosyfaki} give
+algorithms that track provenance under several selection policies, including FIFO
+and proportional selection. Their FIFO version stores a number of entries linear in
+the number of interactions, while their proportional version keeps a vector of
+origins at each vertex and needs much more memory. Section~\ref{sec:state} makes the
+comparison for a UTXO ledger with an integer rule, and gives worst-case examples and
+a lower bound.
+Splitting an integer in proportion to given weights is the apportionment problem,
+and the largest remainder method is Hamilton's \cite{balinski}. Rounding a whole
+table of fractions consistently is the controlled rounding problem
+\cite{bacharach,cox}. By the integrality theorem for network flows, a rounding of the
+pro rata amounts of a whole ledger exists that is integral, balances at every transaction and is
+less than one unit from the rational value on each output. Computing it takes the whole
+ledger, while the rule studied here rounds each transaction when it arrives.
+
+The bound for one split in Proposition~\ref{prop:one}, taken over all $\mu$, is due to Reznik
+\cite{reznik}, and the certificate of Section~\ref{sec:fifocert} is the construction
+of the ordinals draft \cite{rodarmor}. The results added here are the passage from
+one split to a whole history, the examples showing that the constants are best
+possible, bounds from an arbitrary set of records, and worst cases and a lower bound
+for the data kept by a single pass.
+
+\subsection{Main statements}\label{sec:main}
+Write $\tau(o)$ for the traced value of the output $o$ under integer pro rata and
+$\qt(o)$ for its value under rational pro rata, and let $p(t)$ be the number of
+outputs and fee of positive value in the transaction $t$. The transactions in the
+history of $o$ form its cone $C(o)$. Theorem~\ref{thm:round} and its
+Corollary~\ref{cor:cone} give
+\[
+ \bigl|\tau(o)-\qt(o)\bigr|\le\frac14\sum_{t\in C(o),\,T(t)>0}p(t),
+\]
+where $T(t)$ is the traced input value of $t$. Summed over all unspent outputs and
+fees the differences are at most $\frac12\sum p(t)$ (Corollary~\ref{cor:total}). Both
+constants are best possible, even along long histories
+(Proposition~\ref{prop:accum}). Section~\ref{sec:cert} is about checking traced
+amounts. It gives the FIFO certificate, shows that a path does not determine a pro
+rata amount (Proposition~\ref{prop:hidden}), and proves floor and ceiling bounds
+valid for any set of records (Proposition~\ref{prop:bounds}). Section~\ref{sec:state}
+counts the data carried by a single pass that follows many sources at once.
+Section~\ref{sec:examples} has a worked ledger and a small experiment on synthetic
+data, Section~\ref{sec:open} lists open problems, and a table of notation closes the
+note.
+
+\section{Ledgers and the two rules}\label{sec:ledger}
+
+\subsection{Ledgers}\label{sec:ledgers}
+
+\begin{definition}[Ledger]\label{def:ledger}
+A \emph{ledger} is a finite sequence $t_1,\dots,t_K$ of \emph{transactions}. A
+transaction $t$ has an ordered list of \emph{inputs} and an ordered list of
+\emph{outputs}, and each output $o$ carries a \emph{value}
+$v(o)\in\N=\{0,1,2,\dots\}$. Each input of $t$ is an output of an earlier
+transaction, and no output occurs twice as an input, whether in one transaction or
+in two. A transaction without inputs is a \emph{coinbase}. For any other $t$ let
+$V(t)$ be the sum of the values of its inputs; the values of its outputs add up to
+at most $V(t)$, and the difference $\fee(t)\ge 0$ is the \emph{fee}. An output that
+is not an input of any transaction is \emph{unspent}. We write $t(o)$ for the
+transaction that has $o$ among its outputs.
+\end{definition}
+
+\phantomsection\label{n:desc}We say that $o'$ \emph{descends} from $o$ if there are outputs
+$o=o_0,o_1,\dots,o_r=o'$ with $r\ge1$ such that each $o_{k-1}$ is an input of
+$t(o_k)$. The \emph{cone} $C(o)$ of an output $o$ consists of $t(o)$ and of
+$t(o')$ for every $o'$ from which $o$ descends.
+
+\phantomsection\label{n:source}A \emph{source set} is a set $A$ of outputs none of which descends
+from another. Its members are the \emph{sources}: the outputs whose whole value is
+to be followed. Throughout, a ledger and a source set are fixed unless another is
+named.
+
+A fee is recorded and traced, and then goes no further. In Bitcoin the fees of a
+block are claimed by its coinbase and so come back into circulation, and ordinal
+theory follows them there \cite{rodarmor}. That step is not treated here.
+
+\subsection{Integer pro rata}\label{sec:prorata}
+
+\phantomsection\label{n:parts}Let $t$ be a transaction with inputs and with outputs
+$c_1,\dots,c_n$. Its \emph{parts} are the $n$ outputs and the fee, with values
+$w_j=v(c_j)$ for $j\le n$ and $w_{n+1}=\fee(t)$, so that $\sum_j w_j=V(t)$. We
+write $p(t)$ for the number of parts of positive value, and put $p(t)=0$ for a
+coinbase.
+
+\begin{definition}[Largest remainder split]\label{def:split}
+Let $w_1,\dots,w_{n+1}\in\N$ have sum $V$ and let $T$ be an integer with
+$0\le T\le V$. If $V=0$ every share is $0$ and $\mu=0$. Otherwise put
+$q_j=\fl{Tw_j/V}$, $r_j=Tw_j-q_jV$ and $\mu=T-\sum_j q_j$. The share $x_j$ is
+$q_j+1$ for the $\mu$ indices with the largest \emph{remainders} $r_j$, ties going
+to the smaller index, and $q_j$ for all others.
+\end{definition}
+
+\begin{lemma}\label{lem:split}
+The shares add up to $T$, each $x_j$ is $\fl{Tw_j/V}$ or $\cl{Tw_j/V}$,
+$0\le x_j\le w_j$, and $0\le\mu\le\max(p-1,0)$, where $p$ is the number of positive
+$w_j$. (For $V=0$ read $Tw_j/V$ as $0$.)
+\end{lemma}
+\begin{proof}
+If $V=0$ then $T=0$ and there is nothing to prove. Otherwise
+$\sum_j r_j=TV-V\sum_j q_j=\mu V$ with $0\le r_j<V$. So $\mu\ge0$, and if $\mu>0$
+then more than $\mu$ of the remainders are positive. Hence the $\mu$ indices of the
+definition exist and all have $r_j>0$. It follows that the shares add up to $T$ and
+that each is the floor or the ceiling of $Tw_j/V$. Since $T\le V$ we have
+$Tw_j/V\le w_j$, and $w_j$ is an integer, so $x_j\le w_j$. A positive remainder
+needs $w_j>0$, so there are at most $p$ of them and $\mu\le p-1$ when $\mu>0$.
+\end{proof}
+
+\begin{definition}[Integer pro rata]\label{def:prorata}
+The traced value $\tau(o)$ of each output is defined transaction by transaction in
+ledger order. Let $T(t)$ be the sum of $\tau(i)$ over the inputs $i$ of $t$ (zero
+for a coinbase), and split $T(t)$ over the parts of $t$. An output $c_j$ that is not
+a source receives $\tau(c_j)=x_j$ (zero if $t$ is a coinbase); a source receives
+$\tau(c_j)=v(c_j)$. The fee receives $\tau_{\fee}(t)=x_{n+1}$ (zero for a
+coinbase).
+\end{definition}
+
+By Lemma~\ref{lem:split} and induction, $0\le\tau(o)\le v(o)$, hence
+$0\le T(t)\le V(t)$, so the split is always defined.
+
+\subsection{First-in-first-out}\label{sec:fifo}
+
+An output of value $v(o)$ is thought of as a row of units $0,1,\dots,v(o)-1$
+(satoshis, in Bitcoin). \phantomsection\label{n:pos}For a transaction with inputs $i_1,\dots,i_m$ the input
+units are laid end to end: unit $y$ of $i_k$ gets \emph{position} $\alpha_k+y$,
+where $\alpha_k=\sum_{l<k}v(i_l)$. The outputs take these positions in order, the
+output $c_j$ taking $\beta_j,\dots,\beta_j+w_j-1$ with $\beta_j=\sum_{l<j}w_l$, and
+the fee takes the last $\fee(t)$ positions.
+
+\begin{definition}[FIFO labels]\label{def:fifo}
+The \emph{label} $\lambda(o,x)\in A\cup\{\bot\}$ of unit $x$ of $o$ is $o$ if
+$o\in A$; otherwise $\bot$ if $t(o)$ is a coinbase; otherwise the label of the
+input unit at the same position, that is, $\lambda(i_k,g-\alpha_k)$, where $o=c_j$,
+$g=\beta_j+x$ and $\alpha_k\le g<\alpha_k+v(i_k)$. Units paid as fee are labelled in
+the same way. The FIFO traced value $\varphi(o)$ is the number of units of $o$
+whose label is not $\bot$, and $\varphi_a(o)$ the number with label $a$.
+\end{definition}
+
+\phantomsection\label{n:run}A \emph{run} of an output is a maximal block of consecutive units that
+carry the same label $a\in A$. Figure~\ref{fig:rules} shows the two rules on one
+transaction.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.55cm,y=0.55cm]
+\newcommand{\cells}[4]{% x, y, number, shaded
+  \foreach \k in {1,...,#3}{\draw (#1+\k-1,#2) rectangle ++(1,1);}
+  \ifnum#4>0\foreach \k in {1,...,#4}{\fill[black!25] (#1+\k-1,#2) rectangle ++(1,1);
+    \draw (#1+\k-1,#2) rectangle ++(1,1);}\fi}
+\node[anchor=east] at (-0.3,6.5) {inputs};
+\cells{0}{6}{4}{4} \cells{4.6}{6}{4}{0}
+\node[above] at (2,7) {source, 4}; \node[above] at (6.6,7) {other, 4};
+\node[anchor=east] at (-0.3,4.5) {FIFO};
+\cells{0}{4}{5}{4} \cells{5.6}{4}{3}{0}
+\node[anchor=east] at (-0.3,3) {rational pro rata};
+\cells{0}{2.5}{5}{2} \fill[black!25] (2,2.5) rectangle ++(0.5,1); \draw (2,2.5) rectangle ++(1,1);
+\cells{5.6}{2.5}{3}{1} \fill[black!25] (6.6,2.5) rectangle ++(0.5,1); \draw (6.6,2.5) rectangle ++(1,1);
+\node[anchor=east] at (-0.3,1.5) {integer pro rata};
+\cells{0}{1}{5}{3} \cells{5.6}{1}{3}{1}
+\node[below] at (2.5,1) {output of 5}; \node[below] at (7.1,1) {output of 3};
+\end{tikzpicture}
+\caption{A source output of value $4$ and another of value $4$ are spent into outputs
+of values $5$ and $3$. The shaded amount is the traced value. FIFO says which units
+are traced; pro rata says only how many. The exact shares $2.5$ and $1.5$ have equal
+remainders, and the tie goes to the first output.}
+\label{fig:rules}
+\end{figure}
+
+Both rules are computed in one pass in ledger order, keeping data only for unspent
+outputs: their values, and $\tau$ in one case or the runs in the other. The values
+are needed because a Bitcoin transaction names its inputs but does not repeat their
+values.
+
+\subsection{Conservation and additivity}\label{sec:basic}
+
+\phantomsection\label{n:rational}The \emph{rational pro rata} value $\qt(o)$ is defined as
+$\tau(o)$ is, with the exact share $\tilde T(t)\,w_j/V(t)$ in place of $x_j$, where
+$\tilde T(t)$ is the sum of $\qt$ over the inputs; the share is $0$ if $V(t)=0$.
+Its fee value is written $\qt_{\fee}(t)$, and again $0\le\qt(o)\le v(o)$.
+
+\begin{lemma}\label{lem:none}
+If $o$ is not a source and descends from no source, then $\tau(o)=\qt(o)=0$ and
+every unit of $o$ has label $\bot$.
+\end{lemma}
+\begin{proof}
+Induction in ledger order. For an output of a coinbase this is clear. Otherwise no
+input of $t(o)$ is a source or descends from one, so all inputs have traced value
+zero and unlabelled units, and therefore so does every part of $t(o)$ that is not a source.
+\end{proof}
+
+\begin{proposition}[Conservation]\label{prop:cons}
+\[
+ \sum_{o\ \text{unspent}}\tau(o)+\sum_t\tau_{\fee}(t)=\sum_{a\in A}v(a),
+\]
+the same holds for $\qt$, and for every $a\in A$ the number of units with label $a$
+in unspent outputs and fees is $v(a)$.
+\end{proposition}
+\begin{proof}
+Consider these sums for the ledger $t_1,\dots,t_k$ and let $k$ increase. Adding
+$t_k$ removes its inputs from the unspent outputs and adds its outputs and its fee.
+If no output of $t_k$ is a source, what is added equals what is removed. For $\tau$
+this is Lemma~\ref{lem:split}. For $\qt$ the exact shares $\tilde Tw_j/V$ add up to
+$\tilde T$, and $\tilde T=0$ if $V=0$. For the labels, the positions match the input
+units one to one with the units of the outputs and the fee. If some output of $t_k$ is
+a source, then no input of $t_k$ is a source or descends from one, for otherwise
+that source would descend from a source. By Lemma~\ref{lem:none} the inputs carry
+nothing, so the sums grow by exactly the values of the sources among the outputs.
+\end{proof}
+
+\begin{lemma}[Additivity]\label{lem:add}
+Write $\qt_a$ for the rational pro rata value with source set $\{a\}$. Then
+$\qt=\sum_{a\in A}\qt_a$. A unit has FIFO label $a$ with source set $\{a\}$ if and
+only if it has label $a$ with source set $A$. Consequently $\varphi_a$ is the FIFO
+trace of $a$ alone and $\varphi=\sum_{a}\varphi_a$.
+\end{lemma}
+\begin{proof}
+For the first claim use induction in ledger order. If $b\in A$, then $\qt_b(b)=v(b)$,
+and $\qt_a(b)=0$ for $a\ne b$ by Lemma~\ref{lem:none}, since $b$ does not descend
+from $a$. Every other output gets its value from the inputs of its transaction by
+one and the same linear formula on both sides. For the second claim follow a unit
+backwards by Definition~\ref{def:fifo}. With source set $A$ the walk stops at the
+first source $b$ it meets. With source set $\{a\}$ it takes the same steps; if
+$b=a$ it stops with label $a$, and if $b\ne a$ it goes on behind $b$, where it
+cannot meet $a$ because $b$ does not descend from $a$. If no source of $A$ is met,
+both labels are $\bot$.
+\end{proof}
+
+\section{Rounding}\label{sec:round}
+
+\subsection{One split}\label{sec:split}
+
+\begin{proposition}\label{prop:one}
+In the situation of Definition~\ref{def:split} with $V>0$ and $p$ positive weights,
+\[
+ \sum_j\Bigl|x_j-\frac{Tw_j}{V}\Bigr|\le\frac{2\mu(p-\mu)}{p}\le\frac p2 .
+\]
+\end{proposition}
+\begin{proof}
+Parts of weight zero contribute nothing. \phantomsection\label{n:roundup}Among the $p$ others the fractional parts
+of $Tw_j/V$ are the numbers $r_j/V$, they add up to $\mu$, and the set $U$ of parts
+rounded up consists of the $\mu$ largest of them. The left side is therefore
+\[
+ \sum_{j\in U}\Bigl(1-\frac{r_j}{V}\Bigr)+\sum_{j\notin U}\frac{r_j}{V}
+ =2\Bigl(\mu-\sum_{j\in U}\frac{r_j}{V}\Bigr).
+\]
+The average over $U$ is at least the average over all $p$ parts, so
+$\sum_{j\in U}r_j/V\ge\mu\cdot\mu/p$, which gives the first inequality. \phantomsection\label{n:quarter}The second
+is $\mu(p-\mu)\le p^2/4$.
+\end{proof}
+
+With two equal weights and an odd $T$ the error is $1=p/2$. For $T\ge\fl{p/2}$ the
+largest distance, in the sum of absolute differences, from a probability vector with $p$
+entries to the nearest one with denominator $T$ is $2\fl{p/2}\cl{p/2}/(pT)$, that is,
+$1/T$ times the largest value over $\mu$ of the first bound
+\cite[Proposition~2]{reznik}. For $1\le T<\fl{p/2}$ it is $2(p-T)/p$, because the
+fractional parts of the $T$-fold entries add up to at most $T$, and the uniform vector
+attains this value.
+
+\subsection{How errors travel}\label{sec:whole}
+
+A rounding error made at one transaction is passed on by the later ones, and rational
+pro rata says how much of it arrives where. \phantomsection\label{n:ends}We call the unspent outputs
+and the fees the \emph{ends} of the ledger, and write $\tau(c)$ and $\qt(c)$ for the
+two traced values of an end $c$, whether it is an output or a fee. For a transaction
+$t$ with inputs and parts $c_j$ let $\delta_t(j)=x_j-T(t)w_j/V(t)$ be the rounding
+error at $c_j$, read as $0$ if $V(t)=0$. For a set $S$ of ends define numbers
+$\pi_S$ backwards in ledger order. For an end $c$ put $\pi_S(c)=1$ if $c\in S$ and
+$0$ otherwise. For an input $i$ of $t$ put
+\[
+ \pi_S(i)=\sum_j\pi_S(c_j)\,\frac{w_j}{V(t)},
+\]
+read as $0$ if $V(t)=0$. Then $0\le\pi_S\le1$, and $\pi_S(i)$ is the fraction of the
+value of $i$ that rational pro rata carries into $S$.
+
+Sauerwald and Sun \cite[eq.~(2.5)]{sauerwald} treat rounding errors in discrete load
+balancing in the same way, carrying each one forward by the continuous process, and
+refer to Rabani, Sinclair and Wanka \cite{rabani} for the underlying recursion.
+Holroyd and Propp bound the error of rotor\phantomsection\label{n:rotor} walks in a related way, by a
+weighted sum of differences of the hitting probabilities of a Markov chain
+\cite[Theorem~1]{holroyd}.
+
+\begin{lemma}\label{lem:travel}
+\[
+ \sum_{c\in S}\bigl(\tau(c)-\qt(c)\bigr)=\sum_t\sum_j\pi_S(c_j)\,\delta_t(j),
+\]
+the outer sum running over the transactions with inputs.
+\end{lemma}
+\begin{proof}
+Put $e=\tau-\qt$ on outputs and fees. Let $t$ have inputs. A part $c_j$ of $t$ that
+is not a source has
+\[
+ e(c_j)=x_j-\frac{\tilde T w_j}{V}
+ =\delta_t(j)+(T-\tilde T)\,\frac{w_j}{V}
+ =\delta_t(j)+\frac{w_j}{V}\sum_ie(i),
+\]
+where $T=T(t)$, $\tilde T=\tilde T(t)$, $V=V(t)$, the last sum runs over the inputs of
+$t$, and all terms vanish if $V=0$. A source output has $e=0$, and the right side
+vanishes too, since no input of $t$ is a source or descends from one
+(Lemma~\ref{lem:none}). The parts of a coinbase have $e=0$.
+
+Now let\phantomsection\label{n:err} $E_k$ be the sum of $\pi_S(c)\,e(c)$ over the outputs and fees that are
+unspent after $t_1,\dots,t_k$, a fee counting as unspent, where $\pi_S$ is that of the
+whole ledger. Adding a transaction $t$ with inputs removes $\sum_i\pi_S(i)e(i)$, and
+$\pi_S$ takes the same value at every input of $t$. It adds
+$\sum_j\pi_S(c_j)e(c_j)$. By the formula for $e(c_j)$ the difference is
+$\sum_j\pi_S(c_j)\delta_t(j)$. A coinbase changes nothing. At the end $E_K$ is the
+left side, because $\pi_S$ vanishes on the ends outside $S$.
+\end{proof}
+
+\begin{theorem}\label{thm:round}
+Let $S$ be a set of ends and let $\mu(t)$ be the number $\mu$ of the split at $t$.
+Then
+\[
+ \Bigl|\sum_{c\in S}\bigl(\tau(c)-\qt(c)\bigr)\Bigr|
+ \le\sum_{t:\,T(t)>0}\frac{\mu(t)\bigl(p(t)-\mu(t)\bigr)}{p(t)}
+ \le\frac14\sum_{t:\,T(t)>0}p(t).
+\]
+\end{theorem}
+\begin{proof}
+If $T(t)=0$ then all $\delta_t(j)$ are $0$. If $T(t)>0$ then $V(t)>0$, and the
+$\delta_t(j)$ add up to zero by Lemma~\ref{lem:split}. Since $0\le\pi_S\le1$,
+\[
+ \Bigl|\sum_j\pi_S(c_j)\delta_t(j)\Bigr|
+ \le\sum_{j:\,\delta_t(j)>0}\delta_t(j)=\frac12\sum_j|\delta_t(j)|
+ \le\frac{\mu(t)\bigl(p(t)-\mu(t)\bigr)}{p(t)}
+\]
+by Proposition~\ref{prop:one}. Sum over $t$ and use Lemma~\ref{lem:travel}. The last
+inequality is $\mu(p-\mu)\le p^2/4$.
+\end{proof}
+
+\begin{corollary}\label{cor:total}
+\[
+ \sum_{o\ \text{unspent}}\bigl|\tau(o)-\qt(o)\bigr|
+ +\sum_t\bigl|\tau_{\fee}(t)-\qt_{\fee}(t)\bigr|
+ \le\sum_{t:\,T(t)>0}\frac{2\mu(t)\bigl(p(t)-\mu(t)\bigr)}{p(t)}
+ \le\frac12\sum_{t:\,T(t)>0}p(t).
+\]
+\end{corollary}
+\begin{proof}
+Apply Theorem~\ref{thm:round} to the set of ends with $\tau>\qt$ and to the set of
+ends with $\tau<\qt$, and add.
+\end{proof}
+
+\begin{corollary}\label{cor:cone}
+For every output $o$, the value $\tau(o)$ depends only on $A$ and on the
+transactions of $C(o)$, and
+\[
+ \bigl|\tau(o)-\qt(o)\bigr|
+ \le\sum_{t\in C(o),\,T(t)>0}\frac{\mu(t)\bigl(p(t)-\mu(t)\bigr)}{p(t)}
+ \le\frac14\sum_{t\in C(o),\,T(t)>0}p(t).
+\]
+\end{corollary}
+\begin{proof}
+$C(o)$ contains the transaction that created each input of each of its members, so
+in ledger order it is itself a ledger. The recursions for $\tau$ and $\qt$ look only
+at creating transactions, so they give the same values there. In this smaller ledger
+$o$ is unspent: a transaction of $C(o)$ that had $o$ as an input would have to come
+both after $t(o)$ and not after it. Apply Theorem~\ref{thm:round} with $S=\{o\}$.
+\end{proof}
+
+The constants $\frac14$ and $\frac12$ cannot be lowered. Spend a source output and
+another output, both of value $1$, into two outputs of value $1$. The first output has
+error $\frac12$ and so does the second, for one transaction with $p=2$. Long
+histories are no better.
+
+\begin{proposition}\label{prop:accum}
+For all $h,k\ge1$ there is a ledger with $k+1$ transactions with inputs, each with at
+most two outputs and no fee, and an output $o$ for which the two bounds of
+Corollary~\ref{cor:cone} are $k/2$ and $(2k+1)/4$ and
+\[
+ \tau(o)-\qt(o)=h\Bigl(1-\Bigl(\frac{2h}{2h+1}\Bigr)^{k}\Bigr).
+\]
+The right side tends to $k/2$ as $h\to\infty$.
+\end{proposition}
+\begin{proof}
+\phantomsection\label{n:chain}Let coinbases make a source output of value $h$ and another output of value $h$, and
+spend both into one output $g_0$ of value $2h$. Then $\tau(g_0)=\qt(g_0)=h$. For
+$l=1,\dots,k$ spend $g_{l-1}$ together with a new coinbase output of value $1$ into an
+output $g_l$ of value $2h$ and an output of value $1$, listed in this order. Suppose
+$\tau(g_{l-1})=h$. Then $T=h$ and $V=2h+1$, the floors of the two exact shares are
+$h-1$ and $0$, and the remainders are $h+1$ and $h$. So the one remaining unit goes to
+$g_l$, and $\tau(g_l)=h$. Rational pro rata gives
+$\qt(g_l)=\qt(g_{l-1})\cdot 2h/(2h+1)$. Take $o=g_k$. In its cone the first
+transaction with inputs has $p=1$ and $\mu=0$, and each of the other $k$ has $p=2$ and
+$\mu=1$.
+\end{proof}
+
+The other unspent outputs of this ledger are the $k$ outputs of value $1$. Each has
+$\tau=0$, and the one made at step $l$ has $\qt=h(2h)^{l-1}/(2h+1)^l$. The left side
+of Corollary~\ref{cor:total} is therefore $2h\bigl(1-(2h/(2h+1))^k\bigr)$, which tends
+to $k$ as $h\to\infty$, while its second bound is $(2k+1)/2$.
+
+\subsection{What rounding does not respect}\label{sec:breaks}
+
+\emph{More traced input can mean less at an output.} Split $T$ over weights
+$(1,3,3)$. For $T=3$ the shares are $(1,1,1)$ and for $T=4$ they are $(0,2,2)$. In a
+ledger, let coinbase outputs of values $3$, $1$ and $3$ be spent together into outputs
+of values $1$, $3$ and $3$. If the first of them is the only source, the first output
+receives one unit. If the second is made a source as well, it receives none. This is
+the Alabama\phantomsection\label{n:alabama} paradox of Hamilton's method \cite{balinski}.
+
+\emph{Traces of single sources do not add.} Spend $2n$ coinbase outputs of value $1$,
+all sources, into two outputs of value $n$. Traced alone, each source puts its unit on
+the first output, by the tie rule. The separate traces therefore put $2n$ units on an
+output of value $n$, while the trace of all sources together puts $n$ on each output.
+By Lemma~\ref{lem:add} rational pro rata and FIFO are free of this. For the integer
+rule, Corollary~\ref{cor:cone} and Lemma~\ref{lem:add} limit the discrepancy at an
+output $o$ to $\frac14(|A|+1)\sum_{t\in C(o)}p(t)$. In the example above the
+discrepancy is $n$ and this limit is $n+\frac12$.
+
+\section{Certificates}\label{sec:cert}
+
+\subsection{The verifier}\label{sec:verifier}
+
+A verifier knows the source set $A$ and does not hold the ledger. It can be handed
+\emph{records}\phantomsection\label{n:record} of transactions, a record listing the inputs and the output values of
+one transaction, and it can check that a record is the ledger's record; in Bitcoin
+this is done with Merkle branches against block headers \cite{nakamoto}. A record
+does not state the values of the inputs: to learn $v(i)$ the verifier needs the
+record of $t(i)$.
+
+\subsection{FIFO: a path certifies units}\label{sec:fifocert}
+
+\begin{definition}[FIFO certificate]\label{def:cert}
+A certificate that units $x,\dots,x+m-1$ of an output $o$ come from a source $a$
+consists of outputs $a=o_0,o_1,\dots,o_r=o$, offsets $x_0,\dots,x_r=x$, the records
+of $t(o_0),\dots,t(o_r)$, and, for each $k\ge1$, the record of $t(i)$ for every input
+$i$ of $t(o_k)$ listed before $o_{k-1}$. The verifier checks that
+\begin{enumerate}
+\item $a\in A$ and $o_k\notin A$ for $k\ge1$;
+\item $0\le x_0$, $x_0+m\le v(a)$, $0\le x$ and $x+m\le v(o)$;
+\item\phantomsection\label{n:alphabeta}for each $k\ge1$, the output $o_{k-1}$ is an input of $t(o_k)$ and, with
+$\alpha$ the total value of the inputs listed before it and $\beta$ the total value
+of the outputs of $t(o_k)$ listed before $o_k$,
+\[
+ \alpha\le\beta+x_k,\qquad \beta+x_k+m\le\alpha+v(o_{k-1}),\qquad
+ x_{k-1}=\beta+x_k-\alpha .
+\]
+\end{enumerate}
+\end{definition}
+
+\begin{proposition}\label{prop:fifocert}
+\textup{(a)} If the verifier accepts, then $\lambda(o,x+s)=a$ for $0\le s<m$.
+\textup{(b)} If $\lambda(o,x)=a\in A$, there is an accepted certificate for this unit
+with $m=1$. \textup{(c)} A certificate uses at most $r+1+\sum_{k\ge1}h_k$ records,
+where $h_k$ is the number of inputs listed before $o_{k-1}$ in $t(o_k)$; this does
+not depend on $m$ or on the rest of the ledger.
+\end{proposition}
+\begin{proof}
+(a) By the third check the units $x_k+s$ of $o_k$ sit at positions that belong to
+$o_{k-1}$, where they are units $x_{k-1}+s$. Since $o_k\notin A$,
+Definition~\ref{def:fifo} gives $\lambda(o_k,x_k+s)=\lambda(o_{k-1},x_{k-1}+s)$.
+Hence $\lambda(o,x+s)=\lambda(a,x_0+s)=a$. (b) Unwind
+Definition~\ref{def:fifo}: each step replaces a unit of an output by a unit of an
+input of its transaction, which was created earlier, until a source is reached, and
+that source is $a$. The outputs and offsets passed satisfy the three checks with
+$m=1$. (c) Count the records listed in Definition~\ref{def:cert}; the record of
+$t(o_{k-1})$ is among the $r+1$ already counted.
+\end{proof}
+
+Consecutive units that follow the same outputs share one certificate, so finitely
+many certificates account for all of $\varphi_a(o)$, and any certificates for
+disjoint blocks of units give lower bounds on it. The records of a certificate are
+those of the history being followed and of the inputs listed before it. This is the
+location proof of ordinal theory \cite{rodarmor}, without its treatment of fees.
+
+\subsection{Pro rata: paths do not determine the amount}\label{sec:paths}
+
+Rational pro rata is a sum over paths.
+
+\begin{lemma}\label{lem:paths}
+\[
+ \qt(o)=\sum_{a\in A}\ \sum_{a=o_0,o_1,\dots,o_r=o}
+ v(a)\prod_{k=1}^{r}\frac{v(o_k)}{V(t(o_k))},
+\]
+the inner sum running over all sequences in which $o_{k-1}$ is an input of $t(o_k)$,
+with $r\ge0$ and a factor read as $0$ if $V(t(o_k))=0$.
+\end{lemma}
+\begin{proof}
+No path from a source passes through or ends at a second source. So for $o\in A$ the
+only term is the path of length $0$, equal to $v(o)$. For $o\notin A$ made by a
+coinbase there is no path and $\qt(o)=0$. For every other $o$, the paths to $o$ are
+the paths to the inputs of $t(o)$ extended by $o$, which matches
+$\qt(o)=\bigl(v(o)/V(t(o))\bigr)\sum_i\qt(i)$.
+\end{proof}
+
+So one path gives a term of this sum and not the amount. Let a coin of value $100$
+be the only source, split it into two outputs of value $50$, and spend these two into
+two outputs of value $50$. Each final output has $\tau=50$, while each of its two
+paths carries the term $25$. For the integer rule a single term need not even be a
+lower bound: spend a source coin and another coin, both of value $1$, into two
+outputs of value $1$; the path to the second output has term $\frac12$ and
+$\tau=0$. Nor can the records along one history always settle the integer value.
+
+\begin{proposition}\label{prop:hidden}
+For every $h\ge1$ there are two ledgers with the same output values and the same
+source set, which differ only in the input of one transaction $t^*$ lying $h+1$ steps
+behind an output $o$, such that $\tau(o)=4$ in one and $\tau(o)=2$ in the other,
+while a single FIFO certificate, not containing $t^*$, shows in both that two units
+of $o$ come from a source.
+\end{proposition}
+\begin{proof}
+Take\phantomsection\label{n:hidden} three coins $a$, $b$, $c$ of value $2$ made by coinbases, with source set
+$\{a,b\}$. The transaction $t^*$ has one output of value $2$ and spends $b$ in the
+first ledger and $c$ in the second. It is followed by $h$ transactions, each spending
+the output of the one before into one output of value $2$; let $e$ be the last
+output. A final transaction spends $a$ and $e$, in this order, into one output $o$ of
+value $4$ (Figure~\ref{fig:hidden}). In the first ledger $\tau(e)=2$ and $\tau(o)=4$.
+In the second $\tau(e)=0$ and $\tau(o)=2$. In both, units $0$ and $1$ of $o$ are units
+$0$ and $1$ of $a$, and the certificate consists of the records of $t(a)$ and $t(o)$.
+\end{proof}
+
+The same two records do not determine $\varphi(o)$ either, which is $4$ in the first
+ledger and $2$ in the second. Under pro rata, these two records and that of $t(e)$,
+which is the same in both ledgers, give $\tau(o)\ge2$ by Corollary~\ref{cor:path}.
+These statements are about the ledgers of Section~\ref{sec:ledger}. Bitcoin names an
+input by the hash of the transaction that created it, so there the records of $t(e)$ and
+$t(o)$ would differ between the two ledgers in those names.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1.3cm,y=1cm,
+  coin/.style={circle,draw,minimum size=7mm,inner sep=0pt},
+  txn/.style={rectangle,draw,minimum size=6mm,inner sep=1pt}]
+\node[coin,fill=black!25] (a) at (0,2) {$a$};
+\node[coin,fill=black!25] (b) at (0,0.6) {$b$};
+\node[coin] (c) at (0,-0.6) {$c$};
+\node[txn] (ts) at (1.4,0) {$t^*$};
+\node[coin] (g) at (2.6,0) {};
+\node (dots) at (3.7,0) {$\cdots$};
+\node[coin] (e) at (4.8,0) {$e$};
+\node[txn] (f) at (6.1,1) {$t(o)$};
+\node[coin] (o) at (7.4,1) {$o$};
+\draw[->] (b) -- node[above,sloped,font=\footnotesize] {first} (ts);
+\draw[->,dashed] (c) -- node[below,sloped,font=\footnotesize] {second} (ts);
+\draw[->] (ts) -- (g); \draw[->] (g) -- (dots); \draw[->] (dots) -- (e);
+\draw[->,very thick] (a) -- (f); \draw[->] (e) -- (f); \draw[->,very thick] (f) -- (o);
+\end{tikzpicture}
+\caption{The two ledgers of Proposition~\ref{prop:hidden}. In the first, $t^*$ spends
+$b$; in the second, $c$. The sources are shaded. The heavy path is the one certified
+under FIFO.}
+\label{fig:hidden}
+\end{figure}
+
+\subsection{Floor and ceiling bounds}\label{sec:bounds}
+
+\begin{definition}\label{def:bounds}
+Let $K$ be any set of transactions. In ledger order define integers $\lb_K(o)$ and
+$\ub_K(o)$ as follows. If $o\in A$, both are $v(o)$. Otherwise, if $t(o)\notin K$,
+they are $0$ and $v(o)$. Otherwise, if $t(o)$ is a coinbase or $V=V(t(o))=0$, both
+are $0$. Otherwise
+\[
+ \lb_K(o)=\Bigl\lfloor\frac{v(o)\,\Lambda}{V}\Bigr\rfloor,\qquad
+ \ub_K(o)=\Bigl\lceil\frac{v(o)\,U}{V}\Bigr\rceil,
+\]
+where $\Lambda=\sum_i\lb_K(i)$ and $U=\sum_i\ub_K(i)$ over the inputs of $t(o)$.
+\end{definition}
+
+\begin{proposition}\label{prop:bounds}
+For every $K$ and every $o$,
+\[
+ 0\le\lb_K(o)\le\tau(o),\ \qt(o)\le\ub_K(o)\le v(o).
+\]
+For an output created or spent by a member of $K$ the bounds are computed from $A$,
+the records of the members of $K$, and the records of the transactions that created
+their inputs.
+\end{proposition}
+\begin{proof}
+Induction in ledger order. In all cases but the last of
+Definition~\ref{def:bounds} the claim is clear or follows from
+Lemma~\ref{lem:none}. In the last case the inputs satisfy
+$0\le\Lambda\le T(t),\tilde T(t)\le U\le V$ by induction. The value $\tau(o)$ is the
+floor or the ceiling of $v(o)T(t)/V$ by Lemma~\ref{lem:split}, and
+$\qt(o)=v(o)\tilde T(t)/V$. Monotonicity of floor and ceiling gives the claim.
+\end{proof}
+
+The proof uses only that each part gets the floor or the ceiling of its exact share,
+so the bounds do not depend on the tie rule. With $K=\{t(o)\}$, the two ledgers of
+Proposition~\ref{prop:hidden} both give the interval $[2,4]$ and they realise its two
+ends; from those records nothing sharper follows.
+
+\begin{corollary}[Bounds along a path]\label{cor:path}
+Let $a=o_0,\dots,o_r=o$ be a path from a source, put $z_0=v(a)$ and
+$z_k=\fl{v(o_k)\,z_{k-1}/V(t(o_k))}$, with $z_k=0$ if $V(t(o_k))=0$. Then
+$z_r\le\tau(o)$.
+\end{corollary}
+\begin{proof}
+Take $K=\{t(o_1),\dots,t(o_r)\}$. No $o_k$ with $k\ge1$ is a source, and by
+induction on $k$
+\[
+\lb_K(o_k)\ge\fl{v(o_k)\lb_K(o_{k-1})/V(t(o_k))}\ge z_k ,
+\]
+the second step using $\lb_K(o_{k-1})\ge z_{k-1}$.
+\end{proof}
+
+The bounds lose little when the transactions have few parts.
+
+\begin{proposition}\label{prop:width}
+Let $W(o)=\sum_{t\in C(o)}\max(p(t)-1,0)$ and $K\supseteq C(o)$. Then
+\[
+ \tau(o)-\lb_K(o)\le W(o),\qquad\ub_K(o)-\tau(o)\le W(o).
+\]
+\end{proposition}
+\begin{proof}
+The bounds at $o$ depend only on $K\cap C(o)$, so let $K=C(o)$ and regard $C(o)$ as
+a ledger, as in the proof of Corollary~\ref{cor:cone}. Give the fee of $t$ the lower
+bound $\fl{\fee(t)\Lambda/V}$ and \phantomsection\label{n:excess}let $D$ be the sum of $\tau-\lb_K$ over unspent
+outputs and fees, all terms being nonnegative. A transaction with $V>0$ removes the
+amount $T-\Lambda$ carried by its inputs and adds
+\[
+ \sum_j\Bigl(x_j-\Bigl\lfloor\frac{\Lambda w_j}{V}\Bigr\rfloor\Bigr)
+ =(T-\Lambda)+\Bigl(\Lambda-\sum_j\Bigl\lfloor\frac{\Lambda w_j}{V}\Bigr\rfloor\Bigr).
+\]
+The last bracket is an integer and is the sum of the fractional parts of
+$\Lambda w_j/V$, of which at most $p(t)$ are nonzero, so it is at most
+$\max(p(t)-1,0)$. A source output contributes nothing, and the computed share it
+replaces had $\Lambda=T=0$. Coinbases and transactions with $V=0$ contribute
+nothing. So $D\le W(o)$, and $\tau(o)-\lb_K(o)\le D$. The upper bound is treated in
+the same way, with $U$ for $\Lambda$ and ceilings for floors. Since all transactions
+of this ledger are in $K$, induction shows that $\ub_K=0$ on every output that is
+neither a source nor descends from one, so $U=0$ at a transaction with a source among
+its outputs.
+\end{proof}
+
+In particular, if every transaction of $C(o)$ has at most one part of positive value,
+as when coins are only merged and no fee is paid, then $\lb_K(o)=\tau(o)=\ub_K(o)$.
+In general the lower bound can be $0$ when $\tau(o)$ is not: spend a source coin and
+another coin, both of value $1$, into two outputs of value $1$. The first output has
+$\tau=1$ and $\lb_K=0$. A verifier holding all of $C(o)$ can of course compute
+$\tau(o)$ itself (Corollary~\ref{cor:cone}); the bounds are for the case in which it
+holds only part of it.
+
+\section{Following many sources in one pass}\label{sec:state}
+
+\subsection{The joint pass}\label{sec:joint}
+
+To trace every source separately in one pass, keep for each unspent output $o$ a list
+of pairs\phantomsection\label{n:pair} $(a,s)$ with $s>0$. At a transaction, add up the input lists source by
+source, split each total over the parts by Definition~\ref{def:split}, and append the
+positive shares to the lists of the outputs; a source output gets the single pair
+$(a,v(a))$ for itself, if $v(a)>0$.
+
+\begin{proposition}\label{prop:joint}
+The list of $o$ consists of the pairs $(a,\tau_a(o))$ with $\tau_a(o)>0$, where
+$\tau_a$ is the integer pro rata trace with source set $\{a\}$.
+\end{proposition}
+\begin{proof}
+Induction in ledger order. The pass handles distinct sources independently, and for
+one source it performs the steps of Definition~\ref{def:prorata}. At a source output
+$b$ it discards the incoming shares of the other sources, which are zero by
+Lemma~\ref{lem:none} applied to the source set $\{a\}$.
+\end{proof}
+
+By Section~\ref{sec:breaks} these per source figures are not a decomposition of the
+pooled trace $\tau$. Under FIFO one list of runs gives both (Lemma~\ref{lem:add}).
+
+\subsection{FIFO needs linearly many runs}\label{sec:runs}
+
+\begin{proposition}\label{prop:runs}
+After the transactions $t_1,\dots,t_k$ the unspent outputs contain together at most
+\[
+ |A|+\sum_{l\le k}\max\bigl(p(t_l)-1,0\bigr)
+\]
+runs. Storing each run as a source, a start and a length therefore takes a number of
+entries linear in the size of the ledger.
+\end{proposition}
+\begin{proof}
+Follow the number of runs as transactions are added. The inputs of $t$, laid end to
+end, have at most as many runs as they had separately. Cutting this row between
+consecutive parts of positive value takes at most $p(t)-1$ cuts, and a cut increases
+the number of runs by at most one; dropping the fee does not increase it. A source
+output is a single run, and by Lemma~\ref{lem:none} the units it would otherwise have
+received were unlabelled. Each source is created once.
+\end{proof}
+
+Kosyfaki and Mamoulis \cite[Section~4]{kosyfaki} use a count of this kind, at most
+one new entry for each interaction, for their FIFO and generation-time policies. The
+sat\phantomsection\label{n:satindex} index of the \texttt{ord} software stores the same kind of data,
+a list of ranges of satoshi numbers for each unspent output \cite{ordindex}.
+
+\subsection{Pro rata can need quadratically many pairs}\label{sec:pairs}
+
+The number of pairs $(o,a)$ with $o$ unspent and $\tau_a(o)>0$ is at most the number
+of unspent outputs times $|A|$. This order of magnitude is reached by short ledgers.
+
+\begin{proposition}\label{prop:pairs}
+\textup{(a)} For all $n,m\ge1$ there is a ledger with $n$ sources and one transaction
+with inputs after which there are $nm$ pairs, while FIFO has at most $n+m-1$ runs.
+\textup{(b)} For every $n\ge1$ there is a ledger with $n$ sources, $n+1$ transactions
+with inputs, each with at most two outputs and no fee, and output values at most
+$n(n+1)$, which ends with $n^2+n$ pairs, while FIFO has at most $2n$ runs.
+\end{proposition}
+\begin{proof}
+(a) Take $n$ source coins of value $m$ and spend them all into $m$ outputs of value
+$n$. For each source, $T=m$ is split over $m$ parts of value $n$ out of $V=nm$, and
+each exact share is $1$. The run bound is Proposition~\ref{prop:runs}.
+
+\leavevmode\phantomsection\label{n:change}(b) Take $n$ source coins of value $n+1$ and spend them all into one output $g_0$ of
+value $n(n+1)$. For $k=1,\dots,n$ spend $g_{k-1}$ into a payment of value $n$ and a
+change output $g_k$ of value $n(n+1-k)$. We claim that $g_{k-1}$ holds $n+2-k$ units
+of every source. This is clear for $k=1$. Since $v(g_{k-1})=n(n+2-k)$, the exact
+share of the payment of one source is
+$(n+2-k)\cdot n/\bigl(n(n+2-k)\bigr)=1$ and that of the change is $n+1-k$. Both are
+integers, so no rounding occurs, and the claim follows by induction. Hence each of
+the $n$ payments and the output $g_n$ hold one unit of every source: $n(n+1)$ pairs.
+The run bound is Proposition~\ref{prop:runs}, the merging transaction having one part
+of positive value and each later one two.
+\end{proof}
+
+The two bounds are of different kinds. The number of pairs never exceeds the number
+of unspent outputs times $|A|$, however long the ledger, whereas the bound for runs
+grows with the ledger. Section~\ref{sec:random} shows both effects. The counts
+concern the lists of Section~\ref{sec:joint}, which make it possible to forget spent
+outputs. A procedure that keeps the whole ledger and computes at the end needs no
+more than the ledger.
+
+\subsection{A lower bound for both rules}\label{sec:lower}
+
+When the ledger is long enough to make all amounts independent, one number for each
+pair is needed under either rule.
+
+\begin{proposition}\label{prop:lower}
+Let $n,M,B\ge1$. Consider any deterministic procedure that reads the transactions of a ledger once,
+in ledger order, together with the values of their inputs, keeps a state between
+transactions, and at the end reports $\tau_a(o)$ (or $\varphi_a(o)$) for every unspent
+$o$ and every source $a$. There is a family of ledgers with $n$ sources and $M+n$
+unspent outputs at the end on which it needs at least $nM\log_2B$ bits of state.
+\end{proposition}
+\begin{proof}
+For\phantomsection\label{n:lower} every choice of integers $a_{kj}\in\{1,\dots,B\}$ with $k\le n$ and $j\le M$, form
+the following ledger. Coinbases make the sources $s_1,\dots,s_n$, each of value $MB$,
+and outputs $c_1,\dots,c_M$ with $v(c_j)=nB-\sum_ka_{kj}$. For each $k$ a transaction
+splits $s_k$ into outputs $d_{k1},\dots,d_{kM}$ with $v(d_{kj})=a_{kj}$ and a further
+output of value $MB-\sum_ja_{kj}$. Then, for each $j$, a transaction spends
+$c_j,d_{1j},\dots,d_{nj}$ into one output $e_j$ of value $nB$. Finally, for each $j$,
+a transaction spends $e_j$ into one output of value $nB$. In the splits every exact
+share is an integer, and a transaction with one output and no fee passes on all that
+it receives. So under either rule the $j$th final output holds $a_{kj}$ units from
+source $k$. The transactions of the last group, input values included, are the same
+for all members of the family, as records of the ledger of Section~\ref{sec:ledger}. Hence the state reached just before them determines the
+report. There are $B^{nM}$ different reports and so at least as many different states.
+\end{proof}
+
+The ledgers of this family have a size of order $nM$, so there is no conflict with
+Proposition~\ref{prop:runs}.
+
+\section{Synthetic examples}\label{sec:examples}
+
+\subsection{A worked ledger}\label{sec:worked}
+
+\phantomsection\label{n:example}Two coinbases make three outputs: the first makes $s$ of value $10$,
+the only source, and the second makes $d$ and $e$ of values $7$ and $5$. Then (Figure~\ref{fig:worked})
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+ & inputs & outputs (value) & fee\\
+\midrule
+$t_{\mathrm I}$ & $s$, $d$ & $a$ (8), $b$ (6) & 3\\
+$t_{\mathrm{II}}$ & $b$, $e$ & $c$ (9), $g$ (2) & 0\\
+$t_{\mathrm{III}}$ & $a$, $c$ & $u$ (12), $z$ (4) & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,
+  coin/.style={rectangle,rounded corners,draw,minimum width=11mm,minimum height=6mm,
+              inner sep=1pt,font=\small},
+  txn/.style={circle,draw,minimum size=8mm,inner sep=0pt,font=\small}]
+\node[coin,fill=black!25] (s) at (0,3) {$s$: 10};
+\node[coin] (d) at (0,1.8) {$d$: 7};
+\node[coin] (e) at (0,0) {$e$: 5};
+\node[txn] (t1) at (2,2.4) {$t_{\mathrm I}$};
+\node[coin] (a) at (4,3.2) {$a$: 8};
+\node[coin] (b) at (4,1.6) {$b$: 6};
+\node[txn] (t2) at (6,0.8) {$t_{\mathrm{II}}$};
+\node[coin] (c) at (8,1.6) {$c$: 9};
+\node[coin] (g) at (8,0) {$g$: 2};
+\node[txn] (t3) at (10,2.4) {$t_{\mathrm{III}}$};
+\node[coin] (u) at (12,3) {$u$: 12};
+\node[coin] (z) at (12,1.8) {$z$: 4};
+\draw[->] (s) -- (t1); \draw[->] (d) -- (t1);
+\draw[->] (t1) -- (a); \draw[->] (t1) -- (b);
+\draw[->] (b) -- (t2); \draw[->] (e) -- (t2);
+\draw[->] (t2) -- (c); \draw[->] (t2) -- (g);
+\draw[->] (a) -- (t3); \draw[->] (c) -- (t3);
+\draw[->] (t3) -- (u); \draw[->] (t3) -- (z);
+\end{tikzpicture}
+\caption{The worked ledger. Boxes are outputs with their values; circles are
+transactions. Fees are not drawn.}
+\label{fig:worked}
+\end{figure}
+
+The traced values are as follows; the last column has $K$ equal to the set of all
+transactions.
+\begin{center}
+\begin{tabular}{lrrrrr}
+\toprule
+part & value & $\qt$ & $\tau$ & $\varphi$ & $[\lb_K,\ub_K]$\\
+\midrule
+$a$ & 8 & $80/17$ & 5 & 8 & $[4,5]$\\
+$b$ & 6 & $60/17$ & 3 & 2 & $[3,4]$\\
+fee of $t_{\mathrm I}$ & 3 & $30/17$ & 2 & 0 & \\
+$c$ & 9 & $540/187$ & 2 & 2 & $[2,4]$\\
+$g$ & 2 & $120/187$ & 1 & 0 & $[0,1]$\\
+$u$ & 12 & $17040/3179$ & 5 & 10 & $[4,7]$\\
+$z$ & 4 & $5680/3179$ & 2 & 0 & $[1,3]$\\
+fee of $t_{\mathrm{III}}$ & 1 & $1420/3179$ & 0 & 0 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+At the end $g$, $u$, $z$ and the fees are unspent, and the source value $10$ is
+accounted for by $1+5+2+2+0$ under integer pro rata and by the ten labelled units of
+$u$ under FIFO. The left side of Corollary~\ref{cor:total} is $5130/3179\approx1.61$.
+The numbers $(p,\mu)$ are $(3,2)$, $(2,1)$, $(3,2)$, so the first bound there is
+$11/3$ and the second is $4$. The two rules differ widely at $u$: $5$ units against
+$10$.
+
+Units $8$ and $9$ of $u$ are units $8$ and $9$ of $s$, by way of units $0$ and $1$
+of $c$ and of $b$. The certificate consists of the records of the coinbase that made
+$s$ and of $t_{\mathrm I}$, $t_{\mathrm{II}}$, $t_{\mathrm{III}}$; the coinbase that
+made $d$ and $e$ is not needed. If $t_{\mathrm{II}}$ is left out of $K$, the bounds
+for $u$ widen to $[2,10]$. \phantomsection\label{n:pathvalues}Corollary~\ref{cor:path} along $s,b,c,u$ gives
+$z_1=3$, $z_2=2$, $z_3=1$, and along $s,a,u$ gives $z_1=4$, $z_2=2$.
+
+\subsection{Random ledgers}\label{sec:random}
+
+\phantomsection\label{n:exp}Each synthetic ledger starts with $40$ coinbase outputs with values drawn
+uniformly from $10^5$ to $10^6$, of which $8$ are sources. Each further transaction
+spends two unspent outputs chosen at random and pays a random fee of at most one
+thousandth of their value. It divides the rest into two outputs at a uniformly random
+point, so that $40$ outputs stay unspent. For each number $n$ of transactions with
+inputs, ten seeds were used. The table gives the mean number of FIFO runs on unspent
+outputs, next to the bound $8+2n$ that follows from Proposition~\ref{prop:runs}. It
+gives the mean number of pro rata pairs, which is at most $320$. The column
+``error/bound'' is the largest ratio, over the ten ledgers, of the left side of
+Corollary~\ref{cor:total} to $\frac12\sum_{t:T(t)>0}p(t)$. The last column is the smallest ratio $\lb_K(o)/\tau(o)$ over the unspent outputs of the ten ledgers with
+$\tau(o)>0$, with $K$ equal to the set of all transactions; its entries are rounded down.
+\begin{center}
+\begin{tabular}{rrrrrr}
+\toprule
+$n$ & runs & $8+2n$ & pairs & error/bound & smallest $\lb_K/\tau$\\
+\midrule
+25 & 14.2 & 58 & 26.3 & 0.39 & 0.998\\
+50 & 18.5 & 108 & 70.6 & 0.42 & 0.995\\
+100 & 29.2 & 208 & 226.6 & 0.33 & 0.994\\
+200 & 47.0 & 408 & 317.8 & 0.25 & 0.990\\
+400 & 85.8 & 808 & 320.0 & 0.22 & 0.998\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.025cm,y=0.0125cm]
+\draw[->] (0,0) -- (430,0) node[right] {$n$};
+\draw[->] (0,0) -- (0,370);
+\foreach \n in {100,200,300,400}{\draw (\n,0) -- (\n,-6) node[below] {\n};}
+\foreach \y in {100,200,300}{\draw (0,\y) -- (-4,\y) node[left] {\y};}
+\draw[gray,dashed] (0,320) -- (420,320) node[right,black] {320};
+\draw[gray,thick,dotted] (0,8) -- (166,340) node[above,black] {$8+2n$};
+\draw[black,thick] plot[mark=*] coordinates
+  {(25,26.3) (50,70.6) (100,226.6) (200,317.8) (400,320)};
+\draw[black,thick,densely dashed] plot[mark=square*] coordinates
+  {(25,14.2) (50,18.5) (100,29.2) (200,47.0) (400,85.8)};
+\node[black,anchor=north west] at (215,305) {pro rata pairs};
+\node[black,anchor=south] at (320,85) {FIFO runs};
+\end{tikzpicture}
+\caption{The means in the table, with the ceiling $320$ for pairs and the bound for
+runs.}
+\label{fig:growth}
+\end{figure}
+
+The pairs approach their ceiling while the runs are still growing
+(Figure~\ref{fig:growth}). With values this large compared with the number of parts,
+the lower bound stays close to the exact value. These ledgers are artificial and say
+nothing about any real chain.
+
+\section{Open problems}\label{sec:open}
+
+\paragraph{Cancellation of errors.} For a model of random ledgers such as that of
+Section~\ref{sec:random}, what is the order of $|\tau(o)-\qt(o)|$ as the cone of $o$
+grows? The ledgers of Proposition~\ref{prop:accum} are built so that all errors have
+one sign. Lemma~\ref{lem:travel} writes the error as a sum of terms of both signs, but
+the proof of Theorem~\ref{thm:round} bounds each term separately. To use the
+cancellation one needs the distribution of the remainders, on which the proof has no
+information.
+
+\paragraph{Other rounding rules.} What is the best constant in
+Theorem~\ref{thm:round} when the units of a transaction are divided by another
+apportionment method, for instance a divisor method? The proof uses
+Proposition~\ref{prop:one}, which rests on each part being the floor or the ceiling of
+its rational share. Divisor methods do not satisfy this condition in
+general~\cite{balinski}, so a single transaction can move a part by more than one unit
+and that step is not available.
+
+\paragraph{Records needed for an exact value.} The records of $C(o)$ determine
+$\tau(o)$, and by Proposition~\ref{prop:hidden} the records along one history need
+not. For a given ledger and output, which is a smallest set of records that determines
+$\tau(o)$? The construction used here changes a single transaction and does not say
+which transactions of a general cone can be left out.
+
+\paragraph{Choosing the set $K$.} Given\phantomsection\label{n:theta} $o$ and a number $\theta$, how hard is it to
+find a smallest set $K$ with $\lb_K(o)\ge\theta$? Proposition~\ref{prop:bounds} checks
+a given $K$ but gives no way to choose one, and because of the floors the gains from
+different inputs do not simply add.
+
+\section*{Code and data availability}
+{\sloppy No data from any real ledger are used. The program \texttt{checks.py}, in the folder
+\texttt{note} of the repository below, tests the statements on randomly generated ledgers and produces
+the table of Section~\ref{sec:random}; it uses only the Python standard library. Code for the
+two tracing rules, the FIFO certificate and the bounds of Proposition~\ref{prop:bounds} is at
+\url{https://github.com/yspennstate/bitcoin-value-tracing} (commit \texttt{5b330fd}). The method of Math Brain is
+described at \url{https://github.com/yspennstate/math-brain-public}, and its research atlas is
+at \url{https://yspennstate.github.io/math-brain/}.\par}
+
+\section*{Acknowledgments}
+This work was done with AI agents, Claude (Anthropic), connected to Math
+Brain~\cite{MathBrainRepo}, a research memory that Claude and Codex (OpenAI) agents have
+built, and working inside the Brain framework~\cite{BrainFramework}; see also the Math Brain
+paper~\cite{MathBrainPaper}.
+
+\section*{Funding}
+The research presented in this paper was supported by the European Research Council (ERC)
+under the European Union's Horizon Europe research and innovation program (grant agreement
+No.~101041711). It was also supported by the Simons Foundation as part of the Collaboration on
+the Mathematical and Scientific Foundations of Deep Learning, by Convex Nexus Capital, by the
+Israel Science Foundation (grant numbers 2258/19 and 4101/25), and by Axia through the
+BRAG Research Partnership. Computational resources were provided in part by Google Cloud through
+its education credits program (credit 530550103).
+
+\section*{Declaration of competing interest}
+The author has a management role and holds equity in Convex Nexus Capital, which is included in
+the funding declaration above.
+
+\section*{Declaration of generative AI and AI-assisted technologies}
+The author chose the subject and directed the work. AI models of the Claude family, made by
+Anthropic, among them Claude Sonnet 5.6, formulated and proved the statements, wrote the text
+and the figures, and wrote the program that tests the statements. Separate instances of Claude
+Sonnet 5.6 then reviewed the statements and proofs, tested them with independent programs and
+searched the literature. The author takes full responsibility for the content of this paper.
+
+\begin{thebibliography}{99}
+
+\bibitem{tendrils} M. Ahmed, I. Shumailov and R. Anderson, Tendrils of crime:
+visualizing the diffusion of stolen bitcoins, in \emph{Graphical Models for Security}
+(GraMSec 2018), Lecture Notes in Computer Science, Springer, 2019, 1--12.
+\href{https://doi.org/10.1007/978-3-030-15465-3_1}{doi:10.1007/978-3-030-15465-3\_1};
+\href{https://arxiv.org/abs/1901.01769}{arXiv:1901.01769}.
+
+\bibitem{alsowadi} N. Al-Sowadi, Precise satoshi-level taint tracing via sub-range
+UTXOs and Verkle trees, in \emph{2025 IEEE/ACS 22nd International Conference on
+Computer Systems and Applications} (AICCSA), 2025, 1--2.
+\href{https://doi.org/10.1109/AICCSA66935.2025.11315366}{doi:10.1109/AICCSA66935.2025.11315366}.
+
+\bibitem{legal} R. Anderson, I. Shumailov and M. Ahmed, Making bitcoin legal, in
+\emph{Security Protocols XXVI}, Lecture Notes in Computer Science, Springer, 2018,
+243--253.
+\href{https://doi.org/10.1007/978-3-030-03251-7_29}{doi:10.1007/978-3-030-03251-7\_29}.
+
+\bibitem{bacharach} M. Bacharach, Matrix rounding problems, \emph{Management Science}
+\textbf{12} (1966), no.~9, 732--742.
+\href{https://doi.org/10.1287/mnsc.12.9.732}{doi:10.1287/mnsc.12.9.732}.
+
+\bibitem{balinski} M. L. Balinski and H. P. Young, \emph{Fair Representation: Meeting
+the Ideal of One Man, One Vote}, Yale University Press, New Haven, 1982.
+
+\bibitem{bialek} J. Bialek, Tracing the flow of electricity, \emph{IEE Proceedings -
+Generation, Transmission and Distribution} \textbf{143} (1996), no.~4, 313--320.
+\href{https://doi.org/10.1049/ip-gtd:19960461}{doi:10.1049/ip-gtd:19960461}.
+
+\bibitem{chromaway} ChromaWay, Colors, wiki of the ngcccbase repository.
+\url{https://github.com/chromaway/ngcccbase/wiki/Colors}, accessed December 2026.
+
+\bibitem{cox} L. H. Cox and L. R. Ernst, Controlled rounding, \emph{INFOR} \textbf{20}
+(1982), no.~4, 423--432.
+\href{https://doi.org/10.1080/03155986.1982.11731877}{doi:10.1080/03155986.1982.11731877}.
+
+\bibitem{holroyd} A. E. Holroyd and J. Propp, Rotor walks and Markov chains,
+\emph{Contemporary Mathematics} \textbf{520} (2010), 105--126.
+\href{https://doi.org/10.1090/conm/520/10256}{doi:10.1090/conm/520/10256};
+\href{https://arxiv.org/abs/0904.4507}{arXiv:0904.4507}.
+
+\bibitem{kirschen} D. Kirschen, R. Allan and G. Strbac, Contributions of individual
+generators to loads and flows, \emph{IEEE Transactions on Power Systems} \textbf{12}
+(1997), no.~1, 52--60.
+\href{https://doi.org/10.1109/59.574923}{doi:10.1109/59.574923}.
+
+\bibitem{kosyfaki} C. Kosyfaki and N. Mamoulis, Provenance in temporal interaction
+networks, in \emph{2022 IEEE 38th International Conference on Data Engineering}
+(ICDE), 2022, 2277--2290.
+\href{https://doi.org/10.1109/ICDE53745.2022.00216}{doi:10.1109/ICDE53745.2022.00216};
+\href{https://arxiv.org/abs/2110.05041}{arXiv:2110.05041}.
+
+\bibitem{meiklejohn} S. Meiklejohn, M. Pomarole, G. Jordan, K. Levchenko, D. McCoy,
+G. M. Voelker and S. Savage, A fistful of bitcoins: characterizing payments among men
+with no names, in \emph{Proceedings of the 2013 Internet Measurement Conference},
+2013, 127--140.
+\href{https://doi.org/10.1145/2504730.2504747}{doi:10.1145/2504730.2504747}.
+
+\bibitem{moser} M. M\"oser, R. B\"ohme and D. Breuker, Towards risk scoring of bitcoin
+transactions, in \emph{Financial Cryptography and Data Security: FC 2014 Workshops},
+Lecture Notes in Computer Science 8438, Springer, 2014, 16--32.
+\href{https://doi.org/10.1007/978-3-662-44774-1_2}{doi:10.1007/978-3-662-44774-1\_2}.
+
+\bibitem{nakamoto} S. Nakamoto, Bitcoin: a peer-to-peer electronic cash system, 2008.
+\url{https://bitcoin.org/bitcoin.pdf}.
+
+\bibitem{ordindex} ord, source file \texttt{src/index/updater.rs},
+\url{https://github.com/ordinals/ord/blob/54cb52c8dd088f995cc81569c673808d37e58e08/src/index/updater.rs},
+accessed December 2026.
+
+\bibitem{taproot} O. Osuntokun, Taproot Asset flat file proof format, draft Bitcoin
+Improvement Proposal, 2021.
+\url{https://github.com/Roasbeef/bips/blob/bip-tap/bip-tap-proof-file.mediawiki}.
+
+\bibitem{rabani} Y. Rabani, A. Sinclair and R. Wanka, Local divergence of Markov chains
+and the analysis of iterative load-balancing schemes, in \emph{Proceedings of the 39th
+Annual Symposium on Foundations of Computer Science}, IEEE, 1998, 694--703.
+\href{https://doi.org/10.1109/SFCS.1998.743520}{doi:10.1109/SFCS.1998.743520}.
+
+\bibitem{reid} F. Reid and M. Harrigan, An analysis of anonymity in the Bitcoin
+system, in \emph{2011 IEEE Third International Conference on Social Computing}
+(SocialCom), 2011, 1318--1326.
+\href{https://arxiv.org/abs/1107.4524}{arXiv:1107.4524}.
+
+\bibitem{reznik} Y. A. Reznik, Quantization of discrete probability distributions,
+\href{https://arxiv.org/abs/1008.3597}{arXiv:1008.3597}, 2010. See also
+Y. A. Reznik, An algorithm for quantization of discrete probability distributions,
+in \emph{2011 Data Compression Conference}, IEEE, 2011, 333--342.
+\href{https://doi.org/10.1109/DCC.2011.40}{doi:10.1109/DCC.2011.40}.
+
+\bibitem{rodarmor} C. Rodarmor, Ordinal numbers, draft Bitcoin Improvement Proposal,
+2022. \url{https://github.com/casey/ord/blob/master/bip.mediawiki}.
+
+\bibitem{sauerwald} T. Sauerwald and H. Sun, Tight bounds for randomized load
+balancing on arbitrary network topologies, in \emph{2012 IEEE 53rd Annual Symposium
+on Foundations of Computer Science}, IEEE, 2012, 341--350.
+\href{https://doi.org/10.1109/FOCS.2012.86}{doi:10.1109/FOCS.2012.86}. Equation
+numbers refer to \href{https://arxiv.org/abs/1201.2715}{arXiv:1201.2715v3}.
+
+\bibitem{tironsakkul} T. Tironsakkul, M. Maarek, A. Eross and M. Just, Probing the
+mystery of cryptocurrency theft: an investigation into methods for taint analysis,
+\href{https://arxiv.org/abs/1906.05754}{arXiv:1906.05754}, 2019.
+
+\bibitem[MB1]{MathBrainRepo} Y.~Shmalo, \emph{Math research brain}, public description of
+the method, 2026. \url{https://github.com/yspennstate/math-brain-public}.
+
+\bibitem[MB2]{MathBrainPaper} Y.~Shmalo, \emph{Math Brain: shared, auditable memory for
+multi-agent mathematical research}, 2026. \url{https://doi.org/10.5281/zenodo.24156239},
+\url{https://github.com/yspennstate/math-brain-shared-auditable-memory}.
+
+\bibitem[BF]{BrainFramework} Y.~Shmalo, \emph{Brain Framework}, public description of the
+method, 2026. \url{https://github.com/yspennstate/brain-framework-public}.
+
+\end{thebibliography}
+
+\section*{Table of notation}\label{sec:notation}
+
+\renewcommand{\arraystretch}{1.45}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{>{\raggedright}p{0.18\textwidth}>{\raggedright}p{0.43\textwidth}p{0.08\textwidth}>{\raggedright\arraybackslash}p{0.22\textwidth}}
+\toprule
+Symbol or name & Meaning & Section & Introduced in\\
+\midrule
+\endfirsthead
+\toprule
+Symbol or name & Meaning & Section & Introduced in\\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+proportional sharing & pro rata division of real quantities, as used to trace power in electricity networks & \mbox{\hyperref[sec:related]{\S\ref*{sec:related}}} & \mbox{\hyperref[n:sharing]{p.~\pageref*{n:sharing}}}\\
+Verkle tree & a tree of commitments, used in a proposed output model to prove ranges of satoshis & \mbox{\hyperref[sec:related]{\S\ref*{sec:related}}} & \mbox{\hyperref[n:verkle]{p.~\pageref*{n:verkle}}}\\
+rotor walk & a deterministic walk that leaves each vertex in a fixed cyclic order of its neighbours & \mbox{\hyperref[sec:whole]{\S\ref*{sec:whole}}} & \mbox{\hyperref[n:rotor]{p.~\pageref*{n:rotor}}}\\
+sat index & the list of ranges of satoshi numbers that \texttt{ord} keeps for each unspent output & \mbox{\hyperref[sec:runs]{\S\ref*{sec:runs}}} & \mbox{\hyperref[n:satindex]{p.~\pageref*{n:satindex}}}\\
+$\N$ & the nonnegative integers & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}\\
+ledger, $t_1,\dots,t_K$, $K$ & finite sequence of transactions, and its length & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}\\
+$t$, input, output & a transaction, the earlier outputs it spends, the outputs it creates & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}\\
+$o$, $o'$ & outputs & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}; \mbox{\hyperref[n:desc]{p.~\pageref*{n:desc}}}\\
+$i$ & an input of a transaction, in a sum or a certificate & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:prorata}), \mbox{\hyperref[def:prorata]{p.~\pageref*{def:prorata}}}\\
+$v(o)$ & value of the output $o$ & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}\\
+coinbase & transaction without inputs & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}\\
+$V(t)$, $V$ & total input value of $t$; in a split, the sum of the weights & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}\\
+$\fee(t)$ & input value of $t$ not assigned to outputs & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}\\
+unspent, UTXO & not an input of any transaction; a UTXO is an unspent transaction output & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}\\
+$t(o)$ & the transaction that creates $o$ & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & Def.~(\ref*{def:ledger}), \mbox{\hyperref[def:ledger]{p.~\pageref*{def:ledger}}}\\
+descends & reachable along a chain of spends & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & \mbox{\hyperref[n:desc]{p.~\pageref*{n:desc}}}\\
+cone, $C(o)$ & $t(o)$ and the creators of all outputs from which $o$ descends & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & \mbox{\hyperref[n:desc]{p.~\pageref*{n:desc}}}\\
+$r$, $o_0,o_1,\dots,o_r$, $o_{k-1}$, $o_k$ & length and outputs of a path & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & \mbox{\hyperref[n:desc]{p.~\pageref*{n:desc}}}\\
+source set, $A$; $|A|$ & outputs to be followed; their number & \mbox{\hyperref[sec:ledgers]{\S\ref*{sec:ledgers}}} & \mbox{\hyperref[n:source]{p.~\pageref*{n:source}}}\\
+$a$ & a source & \mbox{\hyperref[sec:fifo]{\S\ref*{sec:fifo}}} & Def.~(\ref*{def:fifo}), \mbox{\hyperref[def:fifo]{p.~\pageref*{def:fifo}}}\\
+poison, haircut & blacklisting policies of \cite{moser} & \mbox{\hyperref[sec:related]{\S\ref*{sec:related}}} & \mbox{\hyperref[n:poison]{p.~\pageref*{n:poison}}}\\
+coloured coins, order-based colouring & marks on chosen coins, passed on by position & \mbox{\hyperref[sec:related]{\S\ref*{sec:related}}} & \mbox{\hyperref[n:colour]{p.~\pageref*{n:colour}}}\\
+$c_1,\dots,c_n$, $c_j$, $n$ & the outputs of a transaction and their number & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & \mbox{\hyperref[n:parts]{p.~\pageref*{n:parts}}}\\
+parts, $w_1,\dots,w_{n+1}$, $w_j$ & outputs and fee of a transaction, and their values & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & \mbox{\hyperref[n:parts]{p.~\pageref*{n:parts}}}; Def.~(\ref*{def:split}), \mbox{\hyperref[def:split]{p.~\pageref*{def:split}}}\\
+$p(t)$, $p$ & number of parts (weights) of positive value & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & \mbox{\hyperref[n:parts]{p.~\pageref*{n:parts}}}\\
+$p^2$ & square of the number $p$ of parts, in the bound for one split & \mbox{\hyperref[sec:split]{\S\ref*{sec:split}}} & \mbox{\hyperref[n:quarter]{p.~\pageref*{n:quarter}}}\\
+$T$, $j$ & amount to be split; index of a part & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:split}), \mbox{\hyperref[def:split]{p.~\pageref*{def:split}}}\\
+largest remainder split (Hamilton's method) & rounding rule for a proportional split & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:split}), \mbox{\hyperref[def:split]{p.~\pageref*{def:split}}}\\
+$\fl{\cdot}$, $\cl{\cdot}$ & floor and ceiling of a real number & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Lemma~(\ref*{lem:split}), \mbox{\hyperref[lem:split]{p.~\pageref*{lem:split}}}\\
+integer pro rata & pro rata with the largest remainder rounding & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:prorata}), \mbox{\hyperref[def:prorata]{p.~\pageref*{def:prorata}}}\\
+rational pro rata & pro rata with no rounding & \mbox{\hyperref[sec:basic]{\S\ref*{sec:basic}}} & \mbox{\hyperref[n:rational]{p.~\pageref*{n:rational}}}\\
+first-in-first-out (FIFO) & the units of the inputs are handed to the parts in order & \mbox{\hyperref[sec:fifo]{\S\ref*{sec:fifo}}} & Def.~(\ref*{def:fifo}), \mbox{\hyperref[def:fifo]{p.~\pageref*{def:fifo}}}\\
+$q_j$, $r_j$ & floor of the exact share, and remainder & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:split}), \mbox{\hyperref[def:split]{p.~\pageref*{def:split}}}\\
+$\mu$ & number of shares rounded up & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:split}), \mbox{\hyperref[def:split]{p.~\pageref*{def:split}}}\\
+$x_j$ & integer share of part $j$ & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:split}), \mbox{\hyperref[def:split]{p.~\pageref*{def:split}}}\\
+$\tau(o)$ & integer pro rata traced value of $o$ & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:prorata}), \mbox{\hyperref[def:prorata]{p.~\pageref*{def:prorata}}}\\
+$\tau_{\fee}(t)$ & traced value paid as fee by $t$ & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:prorata}), \mbox{\hyperref[def:prorata]{p.~\pageref*{def:prorata}}}\\
+$T(t)$ & total traced value of the inputs of $t$ & \mbox{\hyperref[sec:prorata]{\S\ref*{sec:prorata}}} & Def.~(\ref*{def:prorata}), \mbox{\hyperref[def:prorata]{p.~\pageref*{def:prorata}}}\\
+unit, $x$, $y$ & the unit of value; its number within an output & \mbox{\hyperref[sec:fifo]{\S\ref*{sec:fifo}}} & Def.~(\ref*{def:fifo}), \mbox{\hyperref[def:fifo]{p.~\pageref*{def:fifo}}}; \mbox{\hyperref[n:pos]{p.~\pageref*{n:pos}}}\\
+$i_1,\dots,i_m$, $i_k$, $m$ & the inputs of a transaction and their number & \mbox{\hyperref[sec:fifo]{\S\ref*{sec:fifo}}} & \mbox{\hyperref[n:pos]{p.~\pageref*{n:pos}}}\\
+$\alpha_k$, $\beta_j$, $g$ & first position of input $k$, of part $j$; a position & \mbox{\hyperref[sec:fifo]{\S\ref*{sec:fifo}}} & Def.~(\ref*{def:fifo}), \mbox{\hyperref[def:fifo]{p.~\pageref*{def:fifo}}}; \mbox{\hyperref[n:pos]{p.~\pageref*{n:pos}}}\\
+$\lambda(o,x)$, label & source of unit $x$ of $o$ under FIFO & \mbox{\hyperref[sec:fifo]{\S\ref*{sec:fifo}}} & Def.~(\ref*{def:fifo}), \mbox{\hyperref[def:fifo]{p.~\pageref*{def:fifo}}}\\
+$\bot$ & label of a unit from no source & \mbox{\hyperref[sec:fifo]{\S\ref*{sec:fifo}}} & Def.~(\ref*{def:fifo}), \mbox{\hyperref[def:fifo]{p.~\pageref*{def:fifo}}}\\
+$\varphi(o)$, $\varphi_a(o)$ & FIFO traced value; the part from $a$ & \mbox{\hyperref[sec:fifo]{\S\ref*{sec:fifo}}} & Def.~(\ref*{def:fifo}), \mbox{\hyperref[def:fifo]{p.~\pageref*{def:fifo}}}\\
+run & maximal block of units with one source label & \mbox{\hyperref[sec:fifo]{\S\ref*{sec:fifo}}} & \mbox{\hyperref[n:run]{p.~\pageref*{n:run}}}\\
+$\qt(o)$, $\qt_{\fee}(t)$ & rational pro rata values & \mbox{\hyperref[sec:basic]{\S\ref*{sec:basic}}} & \mbox{\hyperref[n:rational]{p.~\pageref*{n:rational}}}\\
+$\tilde T(t)$, $\tilde T$ & total rational traced value of the inputs & \mbox{\hyperref[sec:basic]{\S\ref*{sec:basic}}} & \mbox{\hyperref[n:rational]{p.~\pageref*{n:rational}}}\\
+$\qt_a$ & rational trace with source set $\{a\}$ & \mbox{\hyperref[sec:basic]{\S\ref*{sec:basic}}} & Lemma~(\ref*{lem:add}), \mbox{\hyperref[lem:add]{p.~\pageref*{lem:add}}}\\
+$U$ (in Prop.~\ref{prop:one}) & set of parts rounded up & \mbox{\hyperref[sec:split]{\S\ref*{sec:split}}} & \mbox{\hyperref[n:roundup]{p.~\pageref*{n:roundup}}}\\
+end, $c$ & an unspent output or a fee & \mbox{\hyperref[sec:whole]{\S\ref*{sec:whole}}} & \mbox{\hyperref[n:ends]{p.~\pageref*{n:ends}}}\\
+$\delta_t(j)$ & rounding error of the split at $t$ on part $j$ & \mbox{\hyperref[sec:whole]{\S\ref*{sec:whole}}} & \mbox{\hyperref[n:ends]{p.~\pageref*{n:ends}}}\\
+$S$ & a set of ends & \mbox{\hyperref[sec:whole]{\S\ref*{sec:whole}}} & \mbox{\hyperref[n:ends]{p.~\pageref*{n:ends}}}\\
+$\pi_S$ & fraction of a value that rational pro rata carries into $S$ & \mbox{\hyperref[sec:whole]{\S\ref*{sec:whole}}} & \mbox{\hyperref[n:ends]{p.~\pageref*{n:ends}}}\\
+$e(c)$, $E_k$, $t_k$ & $\tau-\qt$; its weighted sum after the $k$th transaction $t_k$ & \mbox{\hyperref[sec:whole]{\S\ref*{sec:whole}}} & Lemma~(\ref*{lem:travel}), \mbox{\hyperref[lem:travel]{p.~\pageref*{lem:travel}}}; \mbox{\hyperref[n:err]{p.~\pageref*{n:err}}}\\
+$\mu(t)$ & the number $\mu$ of the split at $t$ & \mbox{\hyperref[sec:whole]{\S\ref*{sec:whole}}} & Thm.~(\ref*{thm:round}), \mbox{\hyperref[thm:round]{p.~\pageref*{thm:round}}}\\
+Alabama paradox & under Hamilton's method a larger amount to split can give a part less & \mbox{\hyperref[sec:breaks]{\S\ref*{sec:breaks}}} & \mbox{\hyperref[n:alabama]{p.~\pageref*{n:alabama}}}\\
+$g_0,\dots,g_k$, $g_{l-1}$, $g_l$, $h$, $k$, $l$ (in Prop.~\ref{prop:accum}) & chain of outputs, amount, length and index & \mbox{\hyperref[sec:whole]{\S\ref*{sec:whole}}} & Prop.~(\ref*{prop:accum}), \mbox{\hyperref[prop:accum]{p.~\pageref*{prop:accum}}}; \mbox{\hyperref[n:chain]{p.~\pageref*{n:chain}}}\\
+record & inputs and output values of one transaction & \mbox{\hyperref[sec:verifier]{\S\ref*{sec:verifier}}} & \mbox{\hyperref[n:record]{p.~\pageref*{n:record}}}\\
+certificate & data that lets a verifier check the source of units & \mbox{\hyperref[sec:fifocert]{\S\ref*{sec:fifocert}}} & Def.~(\ref*{def:cert}), \mbox{\hyperref[def:cert]{p.~\pageref*{def:cert}}}\\
+$m$ (certificate) & number of consecutive units certified & \mbox{\hyperref[sec:fifocert]{\S\ref*{sec:fifocert}}} & Def.~(\ref*{def:cert}), \mbox{\hyperref[def:cert]{p.~\pageref*{def:cert}}}\\
+$x_0,\dots,x_r$, $x_{k-1}$, $x_k$, $\alpha$, $\beta$ & offset in $o_k$; positions used by the verifier & \mbox{\hyperref[sec:fifocert]{\S\ref*{sec:fifocert}}} & Def.~(\ref*{def:cert}), \mbox{\hyperref[def:cert]{p.~\pageref*{def:cert}}}; \mbox{\hyperref[n:alphabeta]{p.~\pageref*{n:alphabeta}}}\\
+$s$ (in Prop.~\ref{prop:fifocert}) & index of a unit in a block & \mbox{\hyperref[sec:fifocert]{\S\ref*{sec:fifocert}}} & Prop.~(\ref*{prop:fifocert}), \mbox{\hyperref[prop:fifocert]{p.~\pageref*{prop:fifocert}}}\\
+$h_k$ & number of inputs listed before $o_{k-1}$ & \mbox{\hyperref[sec:fifocert]{\S\ref*{sec:fifocert}}} & Prop.~(\ref*{prop:fifocert}), \mbox{\hyperref[prop:fifocert]{p.~\pageref*{prop:fifocert}}}\\
+$h$, $t^*$ & length of the chain and the changed transaction & \mbox{\hyperref[sec:paths]{\S\ref*{sec:paths}}} & Prop.~(\ref*{prop:hidden}), \mbox{\hyperref[prop:hidden]{p.~\pageref*{prop:hidden}}}\\
+$a,b,c,e,o$ (in Prop.~\ref{prop:hidden}) & the coins and outputs of the two ledgers & \mbox{\hyperref[sec:paths]{\S\ref*{sec:paths}}} & Prop.~(\ref*{prop:hidden}), \mbox{\hyperref[prop:hidden]{p.~\pageref*{prop:hidden}}}; \mbox{\hyperref[n:hidden]{p.~\pageref*{n:hidden}}}\\
+$K$ (a set of transactions) & set of transactions used for bounds (elsewhere $K$ is the ledger length) & \mbox{\hyperref[sec:bounds]{\S\ref*{sec:bounds}}} & Def.~(\ref*{def:bounds}), \mbox{\hyperref[def:bounds]{p.~\pageref*{def:bounds}}}\\
+$\lb_K(o)$, $\ub_K(o)$ & lower and upper bound on traced value & \mbox{\hyperref[sec:bounds]{\S\ref*{sec:bounds}}} & Def.~(\ref*{def:bounds}), \mbox{\hyperref[def:bounds]{p.~\pageref*{def:bounds}}}\\
+$\Lambda$, $U$ (bounds) & sums of lower and of upper bounds over the inputs & \mbox{\hyperref[sec:bounds]{\S\ref*{sec:bounds}}} & Def.~(\ref*{def:bounds}), \mbox{\hyperref[def:bounds]{p.~\pageref*{def:bounds}}}\\
+$z_0$, $z_{k-1}$, $z_k$ & iterated floor along a path & \mbox{\hyperref[sec:bounds]{\S\ref*{sec:bounds}}} & Cor.~(\ref*{cor:path}), \mbox{\hyperref[cor:path]{p.~\pageref*{cor:path}}}\\
+$z_1$, $z_2$ & values of $z_k$ along two paths of the worked ledger & \mbox{\hyperref[sec:worked]{\S\ref*{sec:worked}}} & \mbox{\hyperref[n:pathvalues]{p.~\pageref*{n:pathvalues}}}\\
+$W(o)$ & sum of $\max(p(t)-1,0)$ over the cone & \mbox{\hyperref[sec:bounds]{\S\ref*{sec:bounds}}} & Prop.~(\ref*{prop:width}), \mbox{\hyperref[prop:width]{p.~\pageref*{prop:width}}}\\
+$D$ & total excess of $\tau$ over the lower bounds & \mbox{\hyperref[sec:bounds]{\S\ref*{sec:bounds}}} & \mbox{\hyperref[n:excess]{p.~\pageref*{n:excess}}}\\
+pair $(a,s)$ & source and traced amount in a list & \mbox{\hyperref[sec:joint]{\S\ref*{sec:joint}}} & \mbox{\hyperref[n:pair]{p.~\pageref*{n:pair}}}\\
+$\tau_a(o)$ & integer trace with source set $\{a\}$ & \mbox{\hyperref[sec:joint]{\S\ref*{sec:joint}}} & Prop.~(\ref*{prop:joint}), \mbox{\hyperref[prop:joint]{p.~\pageref*{prop:joint}}}\\
+$k$, $l$ & running indices (transactions, inputs, path steps) & \mbox{\hyperref[sec:runs]{\S\ref*{sec:runs}}} & Prop.~(\ref*{prop:runs}), \mbox{\hyperref[prop:runs]{p.~\pageref*{prop:runs}}}\\
+$n$, $m$ (in Prop.~\ref{prop:pairs}) & numbers of sources and of outputs & \mbox{\hyperref[sec:pairs]{\S\ref*{sec:pairs}}} & Prop.~(\ref*{prop:pairs}), \mbox{\hyperref[prop:pairs]{p.~\pageref*{prop:pairs}}}\\
+$g_0,\dots,g_n$, $g_{k-1}$ & the chain of change outputs & \mbox{\hyperref[sec:pairs]{\S\ref*{sec:pairs}}} & \mbox{\hyperref[n:change]{p.~\pageref*{n:change}}}\\
+$n$, $M$, $B$ (in Prop.~\ref{prop:lower}) & numbers of sources and of final outputs; bound on amounts & \mbox{\hyperref[sec:lower]{\S\ref*{sec:lower}}} & Prop.~(\ref*{prop:lower}), \mbox{\hyperref[prop:lower]{p.~\pageref*{prop:lower}}}\\
+$a_{kj}$ & amount from source $k$ sent to final output $j$ & \mbox{\hyperref[sec:lower]{\S\ref*{sec:lower}}} & \mbox{\hyperref[n:lower]{p.~\pageref*{n:lower}}}\\
+$s_k$, $c_j$, $d_{kj}$, $e_j$ (in Prop.~\ref{prop:lower}) & outputs of the family of ledgers & \mbox{\hyperref[sec:lower]{\S\ref*{sec:lower}}} & \mbox{\hyperref[n:lower]{p.~\pageref*{n:lower}}}\\
+$s$, $d$, $e$, $a$, $b$, $c$, $g$, $u$, $z$ (example) & outputs of the worked ledger & \mbox{\hyperref[sec:worked]{\S\ref*{sec:worked}}} & \mbox{\hyperref[n:example]{p.~\pageref*{n:example}}}\\
+$t_{\mathrm I}$, $t_{\mathrm{II}}$, $t_{\mathrm{III}}$ & transactions of the worked ledger & \mbox{\hyperref[sec:worked]{\S\ref*{sec:worked}}} & \mbox{\hyperref[n:example]{p.~\pageref*{n:example}}}\\
+$n$ (experiment) & number of transactions with inputs & \mbox{\hyperref[sec:random]{\S\ref*{sec:random}}} & \mbox{\hyperref[n:exp]{p.~\pageref*{n:exp}}}\\
+$\theta$ & required lower bound & \mbox{\hyperref[sec:open]{\S\ref*{sec:open}}} & \mbox{\hyperref[n:theta]{p.~\pageref*{n:theta}}}\\
+\end{longtable}
+
+\end{document}
